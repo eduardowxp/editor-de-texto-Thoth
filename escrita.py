@@ -1,15 +1,15 @@
 import ctypes as c
 import re
 from imagens import Anexos, LINK
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QPainter, QImage, QTextBlockUserData
-from PyQt6.QtWidgets import QMessageBox
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QPainter, QImage, QTextBlockUserData
+from PySide6.QtWidgets import QMessageBox
 from functools import lru_cache
 from pathlib import Path
 
-from PyQt6.QtGui import (QColor, QFont, QSyntaxHighlighter, QTextCharFormat,
-                         QTextCursor, QTextFormat)
-from PyQt6.QtWidgets import QPlainTextEdit, QTextBrowser
+from PySide6.QtGui import (QColor, QFont, QSyntaxHighlighter, QTextCharFormat,
+                         QTextCursor, QTextFormat, QTextBlockFormat)
+from PySide6.QtWidgets import QPlainTextEdit, QTextBrowser
 
 
 class Dicionario:
@@ -61,6 +61,7 @@ class Markdown(QSyntaxHighlighter):
         self.editor = editor
         self.dinamico = True
         self.ativo = editor.textCursor().block()
+        self.posicao = None
         super().__init__(editor.document())
         editor.cursorPositionChanged.connect(self.mover)
 
@@ -71,6 +72,8 @@ class Markdown(QSyntaxHighlighter):
     def mover(self):
         atual = self.editor.textCursor().block()
         if atual == self.ativo:
+            if self.dinamico and self.posicao != self.editor.textCursor().positionInBlock():
+                self.rehighlightBlock(atual)
             return
         anterior, self.ativo = self.ativo, atual
         if self.dinamico:
@@ -95,16 +98,23 @@ class Markdown(QSyntaxHighlighter):
         self.setCurrentBlockState(int(dentro != cerca))
         codigo = QTextCharFormat()
         codigo.setFontFamilies(['monospace'])
-        codigo.setForeground(QColor('#D9CBB4'))
+        codigo.setForeground(QColor('#77552D' if getattr(self.editor.window(), "light", False) else '#D9CBB4'))
         if cerca or dentro:
             aplicar(0, len(texto), codigo)
             return
-        render = self.dinamico and self.currentBlock() != self.editor.textCursor().block()
+        cursor = self.editor.textCursor()
+        local = cursor.positionInBlock() if self.currentBlock() == cursor.block() else None
+        if local is not None:
+            self.posicao = local
+
+        def esconder(a, b):
+            return self.dinamico and (local is None or not pos[a] <= local < pos[b])
+
         oculto = QTextCharFormat()
         oculto.setForeground(QColor(Qt.GlobalColor.transparent))
         oculto.setProperty(QTextFormat.Property.FontPixelSize, 1)
         imagem = LINK.fullmatch(texto)
-        if imagem and render:
+        if imagem and self.dinamico and local is None:
             foto = self.editor.anexos.miniatura(imagem[1])
             if not foto.isNull():
                 aplicar(0,len(texto),oculto)
@@ -123,40 +133,61 @@ class Markdown(QSyntaxHighlighter):
             aplicar(0, len(texto), fmt)
         marca = re.match(r'^\s*(?:#{1,6}|>|[-*+]|\d+\.)\s', texto)
         if marca:
-            aplicar(0, marca.end(), oculto if titulo and render else QColor('#B3B3B6'))
+            aplicar(0, marca.end(), oculto if titulo and esconder(0, marca.end()) and len(texto) > marca.end() else QColor('#526470' if getattr(self.editor.window(), "light", False) else '#B3B3B6'))
             if texto.startswith('> '):
                 citacao = QTextCharFormat()
-                citacao.setForeground(QColor('#B3B3B6'))
+                citacao.setForeground(QColor('#526470' if getattr(self.editor.window(), "light", False) else '#B3B3B6'))
                 citacao.setFontItalic(True)
                 aplicar(0,len(texto),citacao)
-        for m in re.finditer(r'\*\*[^*]+\*\*|\*[^*]+\*', texto):
-            fmt = self.format(pos[m.start()])
-            if m[0].startswith('**'):
+        # O cursor do Qt fica logo após o último delimitador ao fechar um trecho.
+        # Só a apresentação muda. O texto e as posições de desfazer são preservados.
+        padrao = (r'(?<!\\)(?:`[^`]+`|(?<!!)\[[^\]]+\]\([^)]+\)|'
+                  r'\*\*[^*]+\*\*|(?<!\*)\*[^*]+\*(?!\*)|~~[^~]+~~|'
+                  r'(?<!\w)(?:__[^_]+__|_[^_]+_)(?!\w))')
+        protegido = bytearray(len(texto))
+        for m in re.finditer(padrao, texto):
+            a, b = m.span()
+            trecho = m[0]
+            n = 2 if trecho.startswith(('**', '__', '~~')) else 1
+            fim = b - n
+            fmt = self.format(pos[a])
+            if trecho.startswith('`'):
+                fmt = codigo
+                protegido[a:b] = bytes([1]) * (b-a)
+            elif trecho.startswith('['):
+                fim = a + trecho.index('](')
+                fmt.setForeground(QColor('#245D83' if getattr(self.editor.window(), "light", False) else '#99D5FF'))
+                fmt.setFontUnderline(True)
+                protegido[fim:b] = bytes([1]) * (b-fim)
+            elif trecho.startswith('~~'):
+                fmt.setFontStrikeOut(True)
+            elif n == 2:
                 fmt.setFontWeight(QFont.Weight.Bold)
             else:
                 fmt.setFontItalic(True)
-            aplicar(*m.span(), fmt)
-            if render:
-                n = 2 if m[0].startswith('**') else 1
-                aplicar(m.start(),m.start()+n,oculto)
-                aplicar(m.end()-n,m.end(),oculto)
-        for m in re.finditer(r'`[^`]*`|https?://\S+|[^\W\d_]{2,}', texto):
-            if m[0].startswith(('`', 'http:', 'https:')):
+            aplicar(a, b, fmt)
+            if esconder(a, b):
+                aplicar(a, a+n, oculto)
+                aplicar(fim, b, oculto)
+
+        for m in re.finditer(r'https?://[^\s)*~\x60]+|[^\W\d_]{2,}', texto):
+            if protegido[m.start()]:
+                continue
+            if m[0].startswith(('http:', 'https:')):
                 aplicar(*m.span(), codigo)
-                if render and m[0].startswith(chr(96)):
-                    aplicar(m.start(),m.start()+1,oculto)
-                    aplicar(m.end()-1,m.end(),oculto)
             elif (self.editor.corrigir and len(m[0]) <= 64
                   and not self.editor.dic.aceita(m[0])):
                 fmt = self.format(pos[m.start()])
                 fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SpellCheckUnderline)
-                fmt.setUnderlineColor(QColor('#FF928C'))
+                fmt.setUnderlineColor(QColor('#AD3741' if getattr(self.editor.window(), "light", False) else '#FF928C'))
                 aplicar(*m.span(), fmt)
 
         for m in DESTAQUE.finditer(texto):
+            if protegido[m.start()]:
+                continue
             for i in range(*m.span(1)):
                 aplicar(i,i+1,marca_texto(self.format(pos[i])))
-            if render:
+            if esconder(*m.span()):
                 aplicar(m.start(),m.start()+2,oculto)
                 aplicar(m.end()-2,m.end(),oculto)
 
@@ -168,7 +199,7 @@ class Foto(QTextBlockUserData):
 
 
 class Editor(QPlainTextEdit):
-    marcar = pyqtSignal()
+    marcar = Signal()
 
     def __init__(self):
         super().__init__()
@@ -269,6 +300,53 @@ class Editor(QPlainTextEdit):
 
 
 class Leitura(QTextBrowser):
+    def diagramar(self, centralizar):
+        doc = self.document()
+        doc.setDocumentMargin(18)
+        self.fotos = []
+        bloco = doc.begin()
+        while bloco.isValid():
+            cursor = QTextCursor(bloco)
+            fmt = bloco.blockFormat()
+            titulo = fmt.headingLevel()
+            imagem = '\ufffc' in bloco.text()
+            fmt.setTopMargin(20 if titulo and bloco.previous().isValid() else 0)
+            fmt.setBottomMargin(16 if imagem else 10 if titulo else 4 if bloco.textList() else 12)
+            fmt.setLineHeight(100 if imagem else 120,
+                              QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+            if centralizar:
+                fmt.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            cursor.setBlockFormat(fmt)
+            if imagem:
+                it = bloco.begin()
+                while not it.atEnd():
+                    trecho = it.fragment()
+                    formato = trecho.charFormat()
+                    if formato.isImageFormat():
+                        foto = self.anexos.miniatura(formato.toImageFormat().name())
+                        if not foto.isNull():
+                            self.fotos.append((trecho.position(), foto.size()))
+                    it += 1
+            bloco = bloco.next()
+        self.ajustar_fotos()
+
+    def resizeEvent(self, evento):
+        super().resizeEvent(evento)
+        self.ajustar_fotos()
+
+    def ajustar_fotos(self):
+        largura = max(1, self.viewport().width() - 2*self.document().documentMargin())
+        for pos, tamanho in getattr(self, 'fotos', ()):
+            cursor = QTextCursor(self.document())
+            cursor.setPosition(pos)
+            cursor.setPosition(pos+1, QTextCursor.MoveMode.KeepAnchor)
+            fmt = cursor.charFormat().toImageFormat()
+            alvo = min(largura, tamanho.width())
+            if fmt.width() != alvo:
+                fmt.setWidth(alvo)
+                fmt.setHeight(alvo*tamanho.height()/tamanho.width())
+                cursor.setCharFormat(fmt)
+
     def destacar(self):
         bloco = self.document().begin()
         while bloco.isValid():

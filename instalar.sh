@@ -11,7 +11,7 @@ if [ "$(id -u)" = 0 ]; then
     exit 1
 fi
 
-if ! /usr/bin/python3 -B -c 'import notas'; then
+if ! /usr/bin/python3 -B notas.py --verificar-dependencias; then
     echo "Confira as dependências indicadas no README.md." >&2
     exit 1
 fi
@@ -27,14 +27,14 @@ cat > "$arquivo" <<DESKTOP
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Notas
+Name=Editor de Texto Thoth
 GenericName=Editor de texto
 Comment=Escrever e estudar com texto e Markdown
 Exec=/usr/bin/python3 "$executavel/notas.py" %f
-Icon=$icone/notas.svg
+Icon=$icone/icone.png
 Terminal=false
 Categories=Utility;TextEditor;
-Keywords=Notas;Markdown;Texto;Anotações;Estudos;
+Keywords=Thoth;Notas;Markdown;Texto;Anotações;Estudos;
 MimeType=text/plain;text/markdown;text/x-markdown;
 DESKTOP
 
@@ -53,5 +53,5 @@ for cache in kbuildsycoca6 kbuildsycoca5; do
         break
     fi
 done
-echo "Notas instalado em $atalho"
-echo "No Dolphin, clique com o botão direito em um arquivo .md ou .txt e escolha Abrir com → Notas."
+echo "Editor de Texto Thoth instalado em $atalho"
+echo "No Dolphin, clique com o botão direito em um arquivo .md ou .txt e escolha Abrir com → Editor de Texto Thoth."

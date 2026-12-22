@@ -1,13 +1,13 @@
 """Miniaturas locais sob demanda, sem cache em disco."""
 from pathlib import Path
 
-from PyQt6.QtCore import QSize, Qt, QThreadPool, QRunnable, QObject, pyqtSignal
-from PyQt6.QtGui import QIcon, QPixmap, QImageReader, QImage, QFileSystemModel
-from PyQt6.QtWidgets import QFileDialog, QListView, QStyledItemDelegate
+from PySide6.QtCore import QSize, Qt, QThreadPool, QRunnable, QObject, Signal
+from PySide6.QtGui import QIcon, QPixmap, QImageReader, QImage
+from PySide6.QtWidgets import QFileSystemModel, QFileDialog, QListView, QStyledItemDelegate
 
 
 class Resultado(QObject):
-    pronto = pyqtSignal(str,QImage)
+    pronto = Signal(str,QImage)
 
 
 class Carregar(QRunnable):

@@ -1,15 +1,18 @@
+if __name__ == "__main__":
+    from ambiente_thoth import iniciar
+    iniciar()
 import tempfile
 import unittest
 from unittest.mock import patch
 from notas import *
-from PyQt6.QtGui import QKeyEvent
-from PyQt6.QtCore import QEvent
+from PySide6.QtGui import QKeyEvent, QTextCharFormat
+from PySide6.QtCore import QEvent
 
 def tecla(campo, tecla, mods=Qt.KeyboardModifier.NoModifier):
     for tipo in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
         app.sendEvent(campo,QKeyEvent(tipo,tecla,mods))
 
-from PyQt6.QtCore import QTimer
+from PySide6.QtCore import QTimer
 
 tmp = tempfile.TemporaryDirectory()
 os.environ['XDG_DATA_HOME'] = tmp.name
@@ -60,8 +63,8 @@ class TestNotas(unittest.TestCase):
         self.assertIn('texto',self.w.ed.dic.sugerir('texxto'))
 
     def test_imagens(self):
-        from PyQt6.QtGui import QImage
-        from PyQt6.QtCore import QMimeData, QUrl
+        from PySide6.QtGui import QImage
+        from PySide6.QtCore import QMimeData, QUrl
         w = self.w
         w.carregar()
         foto = QImage(100,50,QImage.Format.Format_RGB32)
@@ -94,6 +97,46 @@ class TestNotas(unittest.TestCase):
         self.assertTrue(w.leitura.anexos.miniatura('https://example.com/test.png').isNull())
         w.previa.click()
 
+    def test_diagramacao_previa(self):
+        from PySide6.QtGui import QImage
+        w = self.w
+        w.carregar()
+        w.ed.insertPlainText('# Título\n\n- Um\n- Dois\n\n')
+        foto = QImage(600,200,QImage.Format.Format_RGB32)
+        foto.fill(Qt.GlobalColor.blue)
+        w.ed.inserir([foto])
+        texto = w.ed.toPlainText()
+        tamanho = w.size()
+        try:
+            w.resize(440,300)
+            w.previa.click()
+            w.centralizar.setChecked(True)
+            app.processEvents()
+            leitura = w.leitura
+            doc = leitura.document()
+            self.assertEqual(leitura.verticalScrollBar().value(), 0)
+            self.assertGreater(doc.documentMargin(), 4)
+            self.assertGreater(doc.begin().blockFormat().lineHeight(), 100)
+            def imagem():
+                c = doc.find('\ufffc')
+                self.assertFalse(c.isNull())
+                self.assertTrue(c.blockFormat().alignment() & Qt.AlignmentFlag.AlignHCenter)
+                return c.charFormat().toImageFormat()
+            self.assertLess(imagem().width(),600)
+            self.assertAlmostEqual(imagem().width()/imagem().height(),3)
+            self.assertEqual(leitura.horizontalScrollBar().maximum(),0)
+            w.resize(940,720)
+            app.processEvents()
+            self.assertEqual(imagem().width(),600)
+            w.centralizar.setChecked(False)
+            self.assertFalse(doc.begin().blockFormat().alignment() & Qt.AlignmentFlag.AlignHCenter)
+            self.assertEqual(w.ed.toPlainText(),texto)
+        finally:
+            w.centralizar.setChecked(False)
+            if w.previa.isChecked():
+                w.previa.click()
+            w.resize(tamanho)
+
     def test_dinamico(self):
         w = self.w
         w.carregar()
@@ -103,10 +146,49 @@ class TestNotas(unittest.TestCase):
         tecla(w.ed,Qt.Key.Key_Return)
         self.assertTrue(w.ed.toPlainText().endswith('Primeiro\n'))
         bloco = w.ed.document().firstBlock()
-        self.assertEqual(bloco.layout().formats()[0].format.foreground().color().alpha(),0)
+        formatos = bloco.layout().formats()
+        self.assertEqual(formatos[0].format.foreground().color().alpha(),0)
         w.ed.moveCursor(QTextCursor.MoveOperation.Start)
-        self.assertEqual(bloco.layout().formats()[0].format.foreground().color().alpha(),255)
+        formatos = bloco.layout().formats()
+        self.assertEqual(formatos[0].format.foreground().color().alpha(),255)
         self.assertTrue(w.ed.toPlainText().startswith('# Título'))
+
+    def test_markdown_ao_digitar(self):
+        w = self.w
+        w.carregar()
+        ed = w.ed
+        def formato(pos):
+            for f in ed.document().firstBlock().layout().formats():
+                if f.start <= pos < f.start + f.length:
+                    return QTextCharFormat(f.format)
+            self.fail(f'Sem formato na posição {pos}')
+
+        for letra in '🙂 **texto**':
+            ed.insertPlainText(letra)
+        self.assertEqual(formato(3).foreground().color().alpha(), 0)
+        self.assertEqual(formato(5).fontWeight(), QFont.Weight.Bold)
+        ed.insertPlainText(' *fim*')
+        self.assertEqual(formato(13).foreground().color().alpha(), 0)
+        ed.document().setModified(False)
+        c = ed.textCursor()
+        c.setPosition(7)
+        ed.setTextCursor(c)
+        self.assertEqual(formato(3).foreground().color().alpha(), 255)
+        self.assertEqual(formato(13).foreground().color().alpha(), 0)
+        self.assertFalse(ed.document().isModified())
+        self.assertEqual(ed.toPlainText(), '🙂 **texto** *fim*')
+        ed.moveCursor(QTextCursor.MoveOperation.End)
+        self.assertEqual(formato(3).foreground().color().alpha(), 0)
+
+        for trecho in ['# Título', '`valor`', '==marca==', '~~risco~~',
+                       '[site](https://example.org)', '__forte__', '_leve_']:
+            with self.subTest(trecho=trecho):
+                ed.clear()
+                ed.insertPlainText(trecho)
+                self.assertEqual(formato(0).foreground().color().alpha(), 0)
+                self.assertEqual(ed.toPlainText(), trecho)
+                ed.undo()
+                self.assertEqual(ed.toPlainText(), '')
 
     def test_auto(self):
         w = self.w
@@ -138,7 +220,7 @@ class TestNotas(unittest.TestCase):
         self.assertEqual(w.texto(),'🙂 palavra')
 
     def test_recuperar(self):
-        from PyQt6.QtGui import QImage
+        from PySide6.QtGui import QImage
         w = self.w
         w.carregar()
         w.ed.insertPlainText('estudo')
@@ -178,20 +260,18 @@ class TestNotas(unittest.TestCase):
             imagem = w.grab().toImage()
             return imagem.pixelColor(imagem.rect().center()).alpha()
 
-        with patch.object(w, 'blur'):
-            self.assertEqual(w.vidro_foco, 68)
-            w.modo_foco()
-            try:
-                for _ in range(2):
-                    self.assertLess(opacidade(), 100)
-                    w.previa.click()
-                w.vidro_foco = 0
+        anterior = w.dense
+        w.modo_foco()
+        try:
+            for _ in range(2):
+                w.set_dense(False)
+                self.assertTrue(250 <= opacidade() < 255)
+                w.set_dense(True)
                 self.assertEqual(opacidade(), 255)
-                w.vidro_foco = 68
-                w.blur = None
-                self.assertTrue(140 <= opacidade() < 155)
-            finally:
-                w.modo_foco()
+                w.previa.click()
+        finally:
+            w.set_dense(anterior)
+            w.modo_foco()
 
     def test_legado(self):
         from imagens import Anexos, LINK
@@ -209,7 +289,7 @@ class TestNotas(unittest.TestCase):
         self.assertTrue((raiz/nome).exists())
 
     def test_grade(self):
-        from PyQt6.QtCore import QEventLoop
+        from PySide6.QtCore import QEventLoop
         d = Seletor(self.w)
         d.setDirectory(str(BASE/'design'))
         d.show()
@@ -220,22 +300,36 @@ class TestNotas(unittest.TestCase):
         d.close()
         d.deleteLater()
 
+    def test_aparencia_sem_desfoque(self):
+        w = self.w
+        w.carregar()
+        w.ed.setPlainText("# Título")
+        w.ed.document().setModified(True)
+        w.set_dense(False)
+        self.assertEqual(w.grab().toImage().pixelColor(220,180).alpha(), 250)
+        w.set_dense(True)
+        self.assertEqual(w.grab().toImage().pixelColor(220,180).alpha(), 255)
+        self.assertTrue(w.ed.document().isModified())
+        self.assertEqual(w.ed.toPlainText(), "# Título")
+
     def test_tema(self):
         w = self.w
         def testar():
             d = app.activeModalWidget()
-            for b in d.findChildren(QPushButton):
-                if b.toolTip() in CORES:
-                    b.click()
-            s = d.findChildren(QSlider)[0]
-            for valor in [0,50,100,35]:
-                s.setValue(valor)
-            next(b for b in d.findChildren(QPushButton) if b.toolTip()=='Lavanda').click()
-            d.accept()
+            try:
+                tema, cor = d.findChildren(Choice)
+                tema.select(1)
+                cor.select(list(ACCENTS).index("Malva"))
+                d.findChild(Switch).setChecked(True)
+            finally:
+                d.accept()
         QTimer.singleShot(10,testar)
         w.aparencia()
         outra = Notas()
-        self.assertEqual((outra.nome,outra.luz),('Lavanda',35))
+        self.assertFalse(outra.light)
+        self.assertFalse(outra.dense)
+        self.assertEqual(outra.accent, "Malva")
+        outra.deleteLater()
         w.activateWindow()
         w.ed.setFocus()
         for largura in [440,1000]:

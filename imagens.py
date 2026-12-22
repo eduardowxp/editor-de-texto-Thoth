@@ -3,8 +3,8 @@ import hashlib
 import re
 from functools import lru_cache
 from pathlib import Path
-from PyQt6.QtCore import QBuffer, QIODevice, Qt
-from PyQt6.QtGui import QImage, QImageReader
+from PySide6.QtCore import QBuffer, QIODevice, Qt
+from PySide6.QtGui import QImage, QImageReader
 
 LINK = re.compile(r'!\[[^\]\n]*\]\((imagens/[0-9a-f]{32}\.(?:png|jpg))\)')
 

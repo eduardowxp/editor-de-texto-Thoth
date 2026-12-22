@@ -6,27 +6,28 @@ import subprocess
 import zipfile
 from datetime import datetime
 from pathlib import Path
-from importlib.util import find_spec
+from ambiente_thoth import iniciar
 
 BASE = Path(__file__).resolve().parent
-if find_spec("PyQt6") is None:
-    sys.path.append(str(BASE / ".qt6"))
+if __name__ == "__main__":
+    iniciar()
 
-from PyQt6.QtCore import (Qt, QSettings, QSaveFile, QIODevice, QTranslator,
-                          QLibraryInfo, QThread, pyqtSignal)
-from PyQt6.QtGui import QFont, QTextCursor, QTextDocument, QIcon, QShortcut
-from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QVBoxLayout, QLabel,
-    QPushButton, QMenu, QDialog, QFontComboBox, QSlider, QSpinBox, QStackedWidget,
-    QFileDialog, QMessageBox as Msg, QLineEdit, QSizePolicy, QWidget)
+from silica3 import ACCENTS, Choice, Switch, Field, Button, application
+from PySide6.QtCore import (Qt, QSettings, QSaveFile, QIODevice, QTranslator,
+                          QLibraryInfo, QThread, Signal)
+from PySide6.QtGui import QKeySequence, QFont, QTextCursor, QTextDocument, QIcon, QShortcut
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QVBoxLayout, QLabel,
+    QPushButton, QMenu, QDialog, QFontComboBox, QSpinBox, QStackedWidget,
+    QFileDialog, QMessageBox as Msg, QSizePolicy, QWidget)
 from seletor import Seletor
 from memoria import Memoria
-from PyQt6.QtCore import QTimer
-from PyQt6.QtWidgets import QInputDialog
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QInputDialog
 from escrita import Editor, Leitura, Markdown, Dicionario
-from tema import Moldura, CORES, estilo, icone_foco
+from tema import Moldura, icone_foco
 
 class Atualizar(QThread):
-    resultado = pyqtSignal(str)
+    resultado = Signal(str)
 
     def git(self, *args):
         return subprocess.check_output(['git', *args], cwd=BASE, text=True,
@@ -44,7 +45,7 @@ class Atualizar(QThread):
                 self.git('fetch','--no-tags','origin','refs/heads/main')
                 destino = self.git('rev-parse','FETCH_HEAD')
                 self.git('merge','--ff-only',destino)
-                aviso = ('Programa atualizado. Reabra o Notas para usar a nova versão.'
+                aviso = ('Programa atualizado. Reabra o Thoth para usar a nova versão.'
                          if antes != self.git('rev-parse','HEAD') else 'Você já tem a versão atual.')
         except (OSError, subprocess.SubprocessError):
             aviso = 'Falha ao atualizar. Confira o Git, a conexão e o histórico da branch main.'
@@ -52,7 +53,7 @@ class Atualizar(QThread):
 
 
 def botao(texto, acao=None, nome=''):
-    b = QPushButton(texto)
+    b = Button(texto)
     b.setObjectName(nome)
     b.setAutoDefault(False)
     b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -60,6 +61,9 @@ def botao(texto, acao=None, nome=''):
     if acao:
         b.clicked.connect(lambda: acao())
     return b
+
+
+NOME_APP = 'Editor de Texto Thoth'
 
 
 class Notas(Moldura):
@@ -73,55 +77,40 @@ class Notas(Moldura):
         self.worker.finished.connect(self.status)
         self.worker.resultado.connect(lambda msg: Msg.information(self,'Atualizar programa',msg))
         self.resize(940,720)
-        layout = QVBoxLayout(self)
+        layout = self.body
         layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetNoConstraint)
-        self.setMinimumSize(420,240)
-        layout.setSpacing(6)
-        self.topo = QWidget()
-        topo = QHBoxLayout(self.topo)
-        topo.setContentsMargins(4,6,0,6)
-        layout.addWidget(self.topo)
-        self.logo = QLabel('▂▅▇▅▂')
-        topo.addWidget(self.logo)
-        self.marca = QLabel('Notas',objectName='nome')
-        topo.addWidget(self.marca)
+        self.setMinimumSize(420, 240)
+        layout.setSpacing(8)
+        topo = self.header
+        self.topo.layout().setStretch(0, 0)
+        self.topo.layout().setStretch(1, 1)
         self.titulo = QLabel(objectName='documento')
         self.titulo.setTextFormat(Qt.TextFormat.PlainText)
+        self.titulo.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.titulo.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
+        topo.addSpacing(10)
         topo.addWidget(self.titulo,1)
-        topo.setSpacing(8)
-        controles = QHBoxLayout()
-        controles.setSpacing(2)
-
-        for simbolo, dica, func in [('−','Minimizar',self.showMinimized),('□','Maximizar ou restaurar',self.ampliar),('×','Fechar',self.close)]:
-            b = botao(simbolo,func,'janela')
-            b.setFixedSize(28,28)
-            b.setAccessibleName(dica)
-            b.setToolTip(dica)
-            controles.addWidget(b)
-
         self.previa = botao('Prévia',self.alternar)
         self.previa.setCheckable(True)
-        self.salvar_btn = botao('Salvar',self.salvar,'salvar')
+        self.salvar_btn = botao('Salvar',self.salvar,'primary')
         self.salvar_btn.setToolTip('Salvar (Ctrl+S)')
         self.previa.setToolTip('Alternar prévia (Ctrl+R)')
         self.foco_btn = botao('',self.modo_foco,'foco')
-        self.foco_btn.setIcon(icone_foco())
+        self.foco_btn.setIcon(icone_foco(self.light))
         self.foco_btn.setAccessibleName('Modo foco')
         self.foco_btn.setToolTip('Modo foco (F11)')
-        mais = botao('•••',nome='mais')
+        mais = botao('⋯',nome='mais')
         mais.setAccessibleName('Mais ações')
         mais.setToolTip('Mais ações')
         for b in (self.foco_btn, self.previa, self.salvar_btn, mais):
-            b.setFixedHeight(32)
+            b.setFixedHeight(36)
             if b in (mais, self.foco_btn):
                 b.setFixedWidth(34)
             topo.addWidget(b)
         topo.addSpacing(4)
-        topo.addLayout(controles)
         menu = QMenu(self)
         mais.setMenu(menu)
-        self.busca = QLineEdit()
+        self.busca = Field('Buscar no texto', search=True)
         self.busca.setPlaceholderText('Buscar no texto   ·   Enter para avançar   ·   Esc para fechar')
         self.busca.setAccessibleName('Buscar no texto')
         self.busca.returnPressed.connect(self.buscar)
@@ -143,7 +132,7 @@ class Notas(Moldura):
         layout.addWidget(self.rodape)
         self.pos = QLabel(objectName='meta')
         self.estado = QLabel(objectName='meta')
-        rodape.setContentsMargins(6,3,6,2)
+        rodape.setContentsMargins(0,3,0,6)
         rodape.addWidget(self.pos)
         rodape.addStretch()
         rodape.addWidget(self.estado)
@@ -170,10 +159,14 @@ class Notas(Moldura):
                 menu.addMenu(formato)
             a = (formato if tecla in ('Ctrl+Shift+H','Ctrl+B','Ctrl+I','Ctrl+K') else menu).addAction(nome)
             a.setShortcut(tecla)
-            a.triggered.connect(lambda _,f=func:f())
+            a.triggered.connect(lambda checked=False,f=func:f())
             self.addAction(a)
-        QShortcut('Esc',self,activated=self.escapar)
+        QShortcut(QKeySequence('Esc'),self).activated.connect(self.escapar)
         menu.addSeparator()
+        self.centralizar = menu.addAction('Centralizar texto e imagens na prévia')
+        self.centralizar.setCheckable(True)
+        self.centralizar.setChecked(self.cfg.value('centralizar_previa',False,type=bool))
+        self.centralizar.toggled.connect(self.alinhar_previa)
         menu.addAction('Aparência',self.aparencia)
         preferencias = menu.addMenu('Preferências')
         dinamico = preferencias.addAction('Markdown dinâmico')
@@ -204,7 +197,7 @@ class Notas(Moldura):
         menu.addAction('Atualizar programa',self.atualizar)
         self.ed.cursorPositionChanged.connect(self.status)
         self.ed.document().modificationChanged.connect(self.status)
-        self.tema()
+        self.fonte()
         self.status()
         self.ed.setFocus()
 
@@ -242,19 +235,6 @@ class Notas(Moldura):
             pass
         return padrao
 
-    def tema(self):
-        self.nome = self.cfg.value('cor','Menta')
-        if self.nome not in CORES:
-            self.nome = 'Menta'
-        self.cor = CORES[self.nome]
-        self.luz = self.numero('brilho',50,0,100)
-        self.vidro = self.numero('vidro',17,0,30)
-        self.vidro_foco = self.numero('vidro_foco',68 if self.vidro else 0,0,75)
-        QApplication.instance().setStyleSheet(estilo(self.cor))
-        self.logo.setStyleSheet('color:'+self.cor+';font:11px monospace')
-        self.fonte()
-        self.ajustar()
-
     def fonte(self):
         f = QFont(self.cfg.value('fonte',QApplication.font().family()))
         f.setPixelSize(self.numero('tamanho',18,12,40))
@@ -271,55 +251,24 @@ class Notas(Moldura):
         v = QVBoxLayout(janela)
         v.setContentsMargins(24,24,24,24)
         v.setSpacing(16)
-        label = QLabel()
-        v.addWidget(label)
-        cores = QHBoxLayout()
-        v.addLayout(cores)
-        amostras = {}
-        def selecionar(nome):
-            self.cfg.setValue('cor',nome)
-            self.tema()
-            exibir()
-        def exibir():
-            label.setText('Destaque  ·  '+self.nome)
-            for nome,b in amostras.items():
-                b.setText('✓' if nome==self.nome else '')
-        for nome,cor in CORES.items():
-            b = botao('',lambda n=nome:selecionar(n))
-            b.setToolTip(nome)
-            b.setAccessibleName(nome)
-            b.setFixedSize(36,36)
-            b.setStyleSheet('QPushButton{background:'+cor+';color:#111315;padding:0} QPushButton:focus{border:3px solid white}')
-            cores.addWidget(b)
-            amostras[nome] = b
-        exibir()
-        def faixa(chave,nome,valor,maximo):
-            info = QLabel()
-            v.addWidget(info)
-            s = QSlider(Qt.Orientation.Horizontal)
-            s.setRange(0,maximo)
-            s.setValue(valor)
-            s.setAccessibleName(nome)
-            v.addWidget(s)
-            def mudar(n):
-                info.setText(f'{nome}  ·  {n}%')
-                self.cfg.setValue(chave,n)
-                if chave=='brilho':
-                    self.luz=n
-                    self.update()
-                else:
-                    if chave == 'vidro_foco':
-                        self.vidro_foco = n
-                    else:
-                        self.vidro = n
-                    self.ajustar()
-            mudar(valor)
-            s.valueChanged.connect(mudar)
-        faixa('brilho','Brilho ambiente',self.luz,100)
-        faixa('vidro','Transparência do vidro',self.vidro,30)
-        faixa('vidro_foco','Transparência no modo foco',self.vidro_foco,75)
-        if not self.blur:
-            v.addWidget(QLabel('Sem desfoque. Fundo normal sólido e foco limitado a 45%.'))
+        def opcao(nome, controle):
+            linha = QHBoxLayout()
+            linha.addWidget(QLabel(nome), 1)
+            linha.addWidget(controle)
+            v.addLayout(linha)
+
+        tema = Choice('Tema', ['Claro', 'Escuro'])
+        tema.select(int(not self.light))
+        tema.changed.connect(lambda i: self.set_light(i == 0))
+        opcao('Tema', tema)
+        cores = list(ACCENTS)
+        cor = Choice('Cor de destaque', cores)
+        cor.select(cores.index(self.accent))
+        cor.changed.connect(lambda i: self.set_accent(cores[i]))
+        opcao('Cor de destaque', cor)
+        vidro = Switch('Vidro', not self.dense)
+        vidro.toggled.connect(lambda ativo: self.set_dense(not ativo))
+        opcao('Vidro', vidro)
         v.addWidget(QLabel('Fonte e tamanho da escrita'))
         linha = QHBoxLayout()
         v.addLayout(linha)
@@ -340,7 +289,7 @@ class Notas(Moldura):
             self.fonte()
         fontes.currentFontChanged.connect(mudar_fonte)
         tamanho.valueChanged.connect(mudar_fonte)
-        v.addWidget(botao('Concluir',janela.accept,'salvar'))
+        v.addWidget(botao('Concluir',janela.accept,'primary'))
         janela.exec()
         janela.deleteLater()
 
@@ -351,7 +300,7 @@ class Notas(Moldura):
         nome = self.arquivo.name if self.arquivo else 'Sem título'
         self.titulo.setText(('●  ' if alterado else '')+nome)
         self.titulo.setToolTip(str(self.arquivo or nome))
-        self.setWindowTitle(self.titulo.text()+' — Notas')
+        self.setWindowTitle(self.titulo.text()+' — '+NOME_APP)
         self.estado.setText('Não salvo' if alterado else 'Salvo' if self.arquivo else 'Nova nota')
 
     def escapar(self):
@@ -368,7 +317,6 @@ class Notas(Moldura):
         self.topo.setVisible(not self.foco)
         self.rodape.setVisible(not self.foco)
         self.sair_busca()
-        self.ajustar()
 
     def mostrar_busca(self):
         self.busca.show()
@@ -429,13 +377,25 @@ class Notas(Moldura):
         self.ed.setTextCursor(c)
         self.ed.setFocus()
 
+    def alinhar_previa(self, centralizar):
+        self.cfg.setValue('centralizar_previa', centralizar)
+        if self.previa.isChecked():
+            barra = self.leitura.verticalScrollBar()
+            pos = barra.value()
+            self.alternar()
+            barra.setValue(pos)
+
     def alternar(self):
         ler = self.previa.isChecked()
         if ler:
             texto = re.sub(r'(?m)^(!\[[^\]\n]*\]\(imagens/[0-9a-f]{32}\.(?:png|jpg)\))$',r'\n\1\n',self.ed.toPlainText())
+            self.leitura.fotos = []
             self.leitura.document().setMarkdown(texto,
                 QTextDocument.MarkdownFeature.MarkdownDialectGitHub | QTextDocument.MarkdownFeature.MarkdownNoHTML)
             self.leitura.destacar()
+            self.leitura.diagramar(self.centralizar.isChecked())
+            self.leitura.moveCursor(QTextCursor.MoveOperation.Start)
+            self.leitura.verticalScrollBar().setValue(0)
         self.previa.setText('Editar' if ler else 'Prévia')
         self.pilha.setCurrentIndex(int(ler))
         self.sair_busca()
@@ -534,7 +494,7 @@ class Notas(Moldura):
         if falhas:
             Msg.warning(self,'Anexos','Imagens ausentes ou alteradas:\n'+'\n'.join(falhas))
         elif not silencioso:
-            Msg.information(self,'Anexos','Nenhum problema nos anexos do Notas.')
+            Msg.information(self,'Anexos','Nenhum problema nos anexos do Thoth.')
 
     def texto(self):
         return self.ed.document().toRawText().replace('\u2029','\n')
@@ -586,7 +546,7 @@ class Notas(Moldura):
             if destino==self.arquivo and anterior!=self.original:
                 if auto:
                     return False
-                if Msg.question(self,'Arquivo alterado','O arquivo mudou fora do Notas. Sobrescrever?',
+                if Msg.question(self,'Arquivo alterado','O arquivo mudou fora do Thoth. Sobrescrever?',
                                 Msg.StandardButton.Yes|Msg.StandardButton.No,Msg.StandardButton.No)!=Msg.StandardButton.Yes:
                     return False
             dados = self.ed.anexos.incorporar(self.texto()).encode()
@@ -624,15 +584,17 @@ class Notas(Moldura):
 
 
 if __name__=='__main__':
+    if sys.argv[1:] == ['--verificar-dependencias']:
+        sys.exit(0)
     os.umask(0o077)
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs)
-    app = QApplication(sys.argv)
-    app.setApplicationName('Notas')
+    app = application()
+    app.setApplicationName(NOME_APP)
     app.setStyle('Fusion')
     tradutor = QTranslator()
     tradutor.load('qtbase_pt_BR',QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath))
     app.installTranslator(tradutor)
-    app.setWindowIcon(QIcon(str(BASE/'notas.svg')))
+    app.setWindowIcon(QIcon(str(BASE/'icone.png')))
     janela = Notas()
     janela.show()
     if len(sys.argv)>1:
