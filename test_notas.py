@@ -240,6 +240,31 @@ class TestNotas(unittest.TestCase):
         w.ed.anexos.pendentes[nome] = b'corrompida'
         self.assertEqual(w.ed.anexos.verificar(texto),[nome])
 
+    def test_folha(self):
+        w = self.w
+        w.carregar()
+        anterior = w.dense
+        tamanho = w.size()
+        try:
+            w.set_dense(True)
+            for largura in (420, 540, 940):
+                w.resize(largura, 480)
+                app.processEvents()
+                self.assertTrue(w.folha.isAncestorOf(w.ed))
+                self.assertTrue(w.folha.isAncestorOf(w.leitura))
+                self.assertLess(w.pilha.geometry().bottom(), w.rodape.y())
+                self.assertTrue(w.salvar_btn.isVisible())
+                self.assertEqual(w.visualizacao.isVisible(), largura >= 510)
+                self.assertEqual(w.previa.isVisible(), largura >= 590)
+                self.assertLess(w.salvar_btn.geometry().right(), w.minimize_button.x())
+            w.mostrar_busca()
+            app.processEvents()
+            self.assertLess(w.busca.geometry().bottom(), w.pilha.y())
+        finally:
+            w.sair_busca()
+            w.resize(tamanho)
+            w.set_dense(anterior)
+
     def test_foco(self):
         w = self.w
         w.carregar()

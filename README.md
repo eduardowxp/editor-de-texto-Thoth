@@ -1,10 +1,12 @@
 # Editor de Texto Thoth
 
-Editor local de texto e Markdown para Linux. Usa Python 3, PySide6, Sílica 3.0 e Hunspell 1.7. O dicionário pt-BR VERO acompanha o projeto em `dicionario/`, com os avisos e licenças do pacote Debian hunspell-pt-br 1:25.2.3-1.
+Editor local de texto e Markdown para Linux. Usa Python 3, PySide6, Sílica 4.0 e Hunspell 1.7. O dicionário pt-BR VERO acompanha o projeto em `dicionario/`, com os avisos e licenças do pacote Debian hunspell-pt-br 1:25.2.3-1.
 
-![Thoth com Sílica 3.0](design/interface/thoth-silica3.png)
+![Thoth com Sílica 4.0](design/interface/thoth-silica4.png)
 
-O Thoth usa a biblioteca compartilhada Sílica 3.0. A primeira abertura usa fundo claro opaco e destaque Ardósia. Em **⋯ → Aparência**, escolha tema, cor de destaque, vidro, fonte e tamanho.
+[Ver o tema escuro](design/interface/thoth-silica4-escuro.png)
+
+O Thoth abre em tema claro opaco com destaque Ardósia. A escrita e a prévia compartilham uma folha elevada. Ative o vidro para escrever diretamente sobre o fundo acetinado ou pressione F11 para ocultar o cabeçalho e o rodapé. Em **⋯ → Aparência**, escolha tema, cor de destaque, vidro, fonte e tamanho.
 
 Para atualizar o nome no menu, execute novamente `./instalar.sh`. O Thoth mantém o identificador do atalho e as chaves de configuração do antigo Notas para preservar associações e preferências.
 
@@ -16,11 +18,11 @@ No Debian 13, se precisar instalar dependências, use
 sudo apt install python3-venv libhunspell-1.7-0 git
 ```
 
-Se o ambiente do Sílica já está configurado em `../estetica1/silica-3.0/.venv`, o Thoth o encontra automaticamente. Para usar um ambiente próprio, execute na pasta do Thoth, ajustando o caminho para o pacote compartilhado.
+Se o ambiente do Sílica já está configurado em `../estetica1/silica-4.0/.venv`, o Thoth o encontra automaticamente. Para usar um ambiente próprio, execute na pasta do Thoth, ajustando o caminho para o pacote compartilhado.
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -e ../estetica1/silica-3.0
+.venv/bin/python -m pip install -e ../estetica1/silica-4.0
 python3 notas.py --verificar-dependencias
 ```
 

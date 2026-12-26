@@ -12,19 +12,19 @@ BASE = Path(__file__).resolve().parent
 if __name__ == "__main__":
     iniciar()
 
-from silica3 import ACCENTS, Choice, Switch, Field, Button, application
+from silica4 import ACCENTS, Choice, Switch, Field, Button, Menu, application, tool_group
 from PySide6.QtCore import (Qt, QSettings, QSaveFile, QIODevice, QTranslator,
                           QLibraryInfo, QThread, Signal)
 from PySide6.QtGui import QKeySequence, QFont, QTextCursor, QTextDocument, QIcon, QShortcut
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QVBoxLayout, QLabel,
-    QPushButton, QMenu, QDialog, QFontComboBox, QSpinBox, QStackedWidget,
+    QDialog, QFontComboBox, QSpinBox, QStackedWidget,
     QFileDialog, QMessageBox as Msg, QSizePolicy, QWidget)
 from seletor import Seletor
 from memoria import Memoria
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QInputDialog
 from escrita import Editor, Leitura, Markdown, Dicionario
-from tema import Moldura, icone_foco
+from tema import Folha, Moldura, icone_foco
 
 class Atualizar(QThread):
     resultado = Signal(str)
@@ -80,7 +80,7 @@ class Notas(Moldura):
         layout = self.body
         layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetNoConstraint)
         self.setMinimumSize(420, 240)
-        layout.setSpacing(8)
+        layout.setSpacing(2)
         topo = self.header
         self.topo.layout().setStretch(0, 0)
         self.topo.layout().setStretch(1, 1)
@@ -102,22 +102,28 @@ class Notas(Moldura):
         mais = botao('⋯',nome='mais')
         mais.setAccessibleName('Mais ações')
         mais.setToolTip('Mais ações')
-        for b in (self.foco_btn, self.previa, self.salvar_btn, mais):
-            b.setFixedHeight(36)
-            if b in (mais, self.foco_btn):
-                b.setFixedWidth(34)
-            topo.addWidget(b)
+        self.visualizacao = tool_group(self.foco_btn, self.previa)
+        self.previa.setFixedWidth(self.previa.fontMetrics().horizontalAdvance('Prévia') + 26)
+        self.salvar_btn.setFixedHeight(32)
+        mais.setFixedSize(32, 32)
+        topo.addWidget(self.visualizacao)
+        topo.addWidget(self.salvar_btn)
+        topo.addWidget(mais)
         topo.addSpacing(4)
-        menu = QMenu(self)
+        menu = Menu(self)
         mais.setMenu(menu)
         self.busca = Field('Buscar no texto', search=True)
         self.busca.setPlaceholderText('Buscar no texto   ·   Enter para avançar   ·   Esc para fechar')
         self.busca.setAccessibleName('Buscar no texto')
         self.busca.returnPressed.connect(self.buscar)
-        layout.addWidget(self.busca)
+        self.folha = Folha()
+        layout.addWidget(self.folha, 1)
+        folha = self.folha.body
+        folha.setSpacing(6)
+        folha.addWidget(self.busca)
         self.busca.hide()
         self.pilha = QStackedWidget()
-        layout.addWidget(self.pilha,1)
+        folha.addWidget(self.pilha,1)
         self.ed = Editor()
         self.ed.marcar.connect(self.destacar)
         self.ed.setPlaceholderText('Comece a escrever…')
@@ -129,10 +135,10 @@ class Notas(Moldura):
         self.pilha.addWidget(self.leitura)
         self.rodape = QWidget()
         rodape = QHBoxLayout(self.rodape)
-        layout.addWidget(self.rodape)
+        folha.addWidget(self.rodape)
         self.pos = QLabel(objectName='meta')
         self.estado = QLabel(objectName='meta')
-        rodape.setContentsMargins(0,3,0,6)
+        rodape.setContentsMargins(4,0,4,0)
         rodape.addWidget(self.pos)
         rodape.addStretch()
         rodape.addWidget(self.estado)
@@ -143,7 +149,7 @@ class Notas(Moldura):
             self.ed.dic = None
         self.ed.corrigir = bool(self.ed.dic) and self.cfg.value('corretor',True,type=bool)
         self.md = Markdown(self.ed)
-        formato = QMenu('Formatação',menu)
+        formato = Menu(menu, 'Formatação')
         for nome, tecla, func in [
             ('Modo foco','F11',self.modo_foco),
             ('Nova nota','Ctrl+N',self.nova),('Abrir…','Ctrl+O',self.abrir),
@@ -203,6 +209,9 @@ class Notas(Moldura):
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
+        margem = min(36, max(16, (self.width() - 260) // 20))
+        self.folha.body.setContentsMargins(margem, 24, margem, 15)
+        self.visualizacao.setVisible(self.width() >= 510)
         self.previa.setVisible(self.width() >= 590)
         self.foco_btn.setVisible(self.width() >= 510)
         self.marca.setVisible(self.width() >= 480)
@@ -311,9 +320,6 @@ class Notas(Moldura):
 
     def modo_foco(self):
         self.foco = not self.foco
-        self.pilha.setStyleSheet(
-            'QPlainTextEdit,QTextBrowser {background:transparent; border:none; padding:12px}'
-            if self.foco else '')
         self.topo.setVisible(not self.foco)
         self.rodape.setVisible(not self.foco)
         self.sair_busca()
