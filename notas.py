@@ -4,6 +4,7 @@ import sys
 import re
 import subprocess
 import zipfile
+import sqlite3
 from datetime import datetime
 from pathlib import Path
 from ambiente_thoth import iniciar
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QVBoxLayout, QLabel,
     QFileDialog, QMessageBox as Msg, QSizePolicy, QWidget)
 from seletor import Seletor
 from memoria import Memoria
+from mural import Catalogo, Mural, icone
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QInputDialog
 from escrita import Editor, Leitura, Markdown, Dicionario
@@ -70,6 +72,7 @@ class Notas(Moldura):
     def __init__(self):
         super().__init__()
         self.foco = False
+        self.no_mural = False
         self.cfg = QSettings('Fosforo','Notas')
         self.arquivo = None
         self.original = b''
@@ -102,12 +105,20 @@ class Notas(Moldura):
         mais = botao('⋯',nome='mais')
         mais.setAccessibleName('Mais ações')
         mais.setToolTip('Mais ações')
+        self.mais = mais
+        self.mural_btn = botao('', self.alternar_mural, 'mural')
+        self.mural_btn.setFixedSize(32, 32)
+        self.nova_btn = botao('Nova nota', self.nova, 'primary')
+        self.nova_btn.setFixedHeight(32)
+        self.nova_btn.hide()
+        topo.addWidget(self.mural_btn)
         self.visualizacao = tool_group(self.foco_btn, self.previa)
         self.previa.setFixedWidth(self.previa.fontMetrics().horizontalAdvance('Prévia') + 26)
         self.salvar_btn.setFixedHeight(32)
         mais.setFixedSize(32, 32)
         topo.addWidget(self.visualizacao)
         topo.addWidget(self.salvar_btn)
+        topo.addWidget(self.nova_btn)
         topo.addWidget(mais)
         topo.addSpacing(4)
         menu = Menu(self)
@@ -186,6 +197,12 @@ class Notas(Moldura):
         ort.toggled.connect(self.corrigir)
         menu.addSeparator()
         self.memoria = Memoria()
+        self.catalogo = Catalogo(self.memoria.raiz)
+        self.mural = Mural(self)
+        layout.addWidget(self.mural, 1)
+        self.mural.hide()
+        self.icone_mural()
+        QShortcut(QKeySequence('Ctrl+M'), self).activated.connect(self.alternar_mural)
         self.auto = preferencias.addAction('Salvar automaticamente')
         self.auto.setCheckable(True)
         self.auto.setChecked(self.cfg.value('auto',True,type=bool))
@@ -211,10 +228,51 @@ class Notas(Moldura):
         super().resizeEvent(event)
         margem = min(36, max(16, (self.width() - 260) // 20))
         self.folha.body.setContentsMargins(margem, 24, margem, 15)
-        self.visualizacao.setVisible(self.width() >= 510)
+        self.visualizacao.setVisible(not self.no_mural and self.width() >= 510)
         self.previa.setVisible(self.width() >= 590)
         self.foco_btn.setVisible(self.width() >= 510)
         self.marca.setVisible(self.width() >= 480)
+        if self.no_mural:
+            self.titulo.setText(self.nome_mural())
+
+    def nome_mural(self):
+        return 'Mural' if self.width() < 540 else 'Mural de notas'
+
+    def catalogar(self, caminhos=(), **opcoes):
+        try:
+            return self.catalogo.executar(caminhos, **opcoes)
+        except (OSError, sqlite3.Error, UnicodeError) as erro:
+            self.mural_btn.setToolTip('Mural indisponível · ' + str(erro))
+            if self.no_mural:
+                Msg.warning(self, 'Mural indisponível', str(erro))
+
+    def icone_mural(self):
+        tipo = 'voltar' if self.no_mural else 'mural'
+        nome = 'Voltar à nota' if self.no_mural else 'Mural de notas'
+        self.mural_btn.setIcon(icone(tipo, self.palette().windowText().color()))
+        self.mural_btn.setAccessibleName(nome)
+        self.mural_btn.setToolTip(nome + ' (Ctrl+M)')
+
+    def alternar_mural(self):
+        if self.foco:
+            self.modo_foco()
+        self.no_mural = not self.no_mural
+        self.icone_mural()
+        self.visualizacao.setVisible(not self.no_mural and self.width() >= 510)
+        for controle in (self.salvar_btn, self.mais, self.folha):
+            controle.setVisible(not self.no_mural)
+        for acao in self.actions():
+            acao.setEnabled(not self.no_mural or acao.shortcut() == QKeySequence('Ctrl+N'))
+        self.nova_btn.setVisible(self.no_mural)
+        self.mural.setVisible(self.no_mural)
+        self.status()
+        if self.no_mural:
+            self.mural.carregar()
+        else:
+            self.mural.cancelar.set()
+            self.mural.notas.clear()
+            self.mural.limpar()
+            self.pilha.currentWidget().setFocus()
 
     def inserir_imagem(self):
         seletor = Seletor(self)
@@ -307,13 +365,15 @@ class Notas(Moldura):
         self.pos.setText(f'Linha {c.blockNumber()+1}  ·  Coluna {c.columnNumber()+1}')
         alterado = self.ed.document().isModified()
         nome = self.arquivo.name if self.arquivo else 'Sem título'
-        self.titulo.setText(('●  ' if alterado else '')+nome)
+        self.titulo.setText(self.nome_mural() if self.no_mural else ('●  ' if alterado else '')+nome)
         self.titulo.setToolTip(str(self.arquivo or nome))
         self.setWindowTitle(self.titulo.text()+' — '+NOME_APP)
         self.estado.setText('Não salvo' if alterado else 'Salvo' if self.arquivo else 'Nova nota')
 
     def escapar(self):
-        if self.busca.isVisible():
+        if self.no_mural:
+            self.alternar_mural()
+        elif self.busca.isVisible():
             self.sair_busca()
         elif self.foco:
             self.modo_foco()
@@ -530,10 +590,15 @@ class Notas(Moldura):
         self.ed.setPlainText(self.ed.anexos.extrair(texto))
         self.status()
         self.verificar(True)
+        if arquivo:
+            self.catalogar([arquivo])
+        return True
 
     def nova(self):
         if self.confirmar():
             self.carregar()
+            if self.no_mural:
+                self.alternar_mural()
 
     def abrir(self):
         caminho = QFileDialog.getOpenFileName(self,'Abrir nota','','Texto (*.md *.markdown *.txt);;Todos (*)')[0]
@@ -573,6 +638,8 @@ class Notas(Moldura):
             Msg.warning(self,'Falha ao salvar',str(erro))
             return False
         self.esquecer()
+        if destino != self.arquivo:
+            self.catalogar([destino])
         self.arquivo,self.original = destino,dados
         self.ed.anexos.base = destino.parent
         self.ed.document().setModified(False)
@@ -586,6 +653,7 @@ class Notas(Moldura):
         elif not self.confirmar():
             event.ignore()
         else:
+            self.mural.cancelar.set()
             self.esquecer()
 
 

@@ -240,6 +240,88 @@ class TestNotas(unittest.TestCase):
         w.ed.anexos.pendentes[nome] = b'corrompida'
         self.assertEqual(w.ed.anexos.verificar(texto),[nome])
 
+    def test_mural(self):
+        from mural import Bloco, Catalogo
+        from PySide6.QtTest import QTest
+        import time
+
+        def esperar(condicao):
+            for _ in range(150):
+                QTest.qWait(10)
+                time.sleep(.003)
+                if condicao():
+                    return
+            self.fail('Mural não terminou de carregar')
+
+        with tempfile.TemporaryDirectory() as pasta:
+            raiz = Path(pasta)
+            w = Notas()
+            w.catalogo = Catalogo(raiz)
+            w.show()
+            self.addCleanup(w.deleteLater)
+            a, b = raiz/'A.md', raiz/'B.txt'
+            a.write_text('Texto de origem')
+            b.write_text('Visitar a estação')
+            w.carregar(a)
+            w.ed.insertPlainText('Rascunho ')
+            w.timer.stop()
+            w.mural_btn.click()
+            m = w.mural
+            esperar(lambda: not m.carregando)
+            self.assertEqual(len(m.notas), 1)
+            self.assertIn('Rascunho', m.notas[0].trecho)
+            with patch.object(QFileDialog, 'getOpenFileNames', return_value=([str(a), str(b)], '')):
+                m.adicionar()
+            esperar(lambda: not m.carregando)
+            self.assertEqual(len(m.notas), 2)
+            m.busca.setText('ESTAÇÃO')
+            esperar(lambda: m.grade.count() == 2)
+            bloco = m.grade.itemAt(1).widget()
+            self.assertIsInstance(bloco, Bloco)
+            self.assertEqual(bloco.nota.caminho, b)
+            self.assertTrue(bloco.titulo.isVisible())
+            bloco.fixar.click()
+            self.assertTrue(dict(Catalogo(raiz).executar())[b])
+            m.busca.clear()
+            esperar(lambda: m.grade.count() == 4)
+            self.assertEqual(m.grade.itemAt(1).widget().nota.caminho, b)
+            with patch.object(Msg, 'question', return_value=Msg.StandardButton.Cancel):
+                m.grade.itemAt(1).widget().abrir.click()
+            self.assertTrue(w.no_mural)
+            self.assertTrue(w.texto().startswith('Rascunho'))
+            m.grade.itemAt(1).widget().fixar.click()
+            self.assertFalse(dict(w.catalogar())[b])
+            m.remover(next(n for n in m.notas if n.caminho == b))
+            self.assertNotIn(b, dict(w.catalogar()))
+            self.assertEqual(b.read_text(), 'Visitar a estação')
+            w.escapar()
+            self.assertFalse(w.no_mural)
+            self.assertEqual(w.arquivo, a)
+            w.carregar()
+            w.close()
+            self.w.activateWindow()
+
+    def test_mural_sem_titulo(self):
+        from mural import Catalogo, Nota, ler_nota, resumo
+        with tempfile.TemporaryDirectory() as pasta:
+            raiz = Path(pasta)
+            w = Notas()
+            self.addCleanup(w.deleteLater)
+            w.catalogo = Catalogo(raiz)
+            w.ed.insertPlainText('Nota nova')
+            nota = Nota(None, False, 'Nota nova', 0, atual=True)
+            with patch.object(QFileDialog, 'getSaveFileName', return_value=('', '')):
+                w.mural.fixar(nota)
+            self.assertEqual(w.catalogar(), [])
+            destino = raiz/'nova.md'
+            with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(destino), '')):
+                w.mural.fixar(nota)
+            self.assertEqual(destino.read_text(), 'Nota nova')
+            self.assertEqual(w.catalogar(), [(destino, True)])
+            self.assertTrue(ler_nota(raiz/'ausente.md', False).indisponivel)
+            self.assertNotIn('base64', resumo('Foto ![](data:image/png;base64,abc)'))
+            w.close()
+
     def test_folha(self):
         w = self.w
         w.carregar()

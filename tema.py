@@ -39,7 +39,7 @@ class Moldura(Window):
         QDialog,QAbstractItemView,QMessageBox {{background:{base}}}
         QAbstractItemView {{selection-background-color:{selecionado}; selection-color:white}}
         QComboBox,QSpinBox {{border:1px solid {hint}; border-radius:8px; padding:6px}}
-        QPushButton#foco,QPushButton#mais {{padding:0}}
+        QPushButton#foco,QPushButton#mais,QPushButton#mural,QPushButton#alfinete,QPushButton#abrirNota {{padding:0}}
         QPushButton::menu-indicator {{image:none}}
         QPlainTextEdit,QPlainTextEdit:focus,QTextBrowser {{
             background:transparent; border:none; padding:0;
@@ -51,6 +51,8 @@ class Moldura(Window):
         QPushButton#mais {{font-size:20px; border-radius:14px}}
         QPushButton#primary {{padding:4px 14px; border-radius:14px}}
         QPushButton#primary:focus {{padding:3px 13px}}
+        QPushButton#abrirNota {{border-radius:13px}}
+        QPushButton#alfinete, QPushButton#mural {{border-radius:14px}}
         QMenu::separator {{height:1px;background:{hint};margin:5px 10px}}
         """
 
@@ -58,4 +60,5 @@ class Moldura(Window):
         super().set_light(enabled, **options)
         if hasattr(self, 'md'):
             self.foco_btn.setIcon(icone_foco(self.light))
+            self.icone_mural()
             self.md.rehighlight()

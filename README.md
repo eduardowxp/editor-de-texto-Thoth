@@ -10,6 +10,17 @@ O Thoth abre em tema claro opaco com destaque Ardósia. A escrita e a prévia co
 
 Para atualizar o nome no menu, execute novamente `./instalar.sh`. O Thoth mantém o identificador do atalho e as chaves de configuração do antigo Notas para preservar associações e preferências.
 
+## Mural de notas
+
+Clique nos quatro quadrados ao lado do modo foco ou use **Ctrl+M**. Clique em um bloco para abrir a nota. A seta de voltar e **Esc** retomam a edição atual. O alfinete move a nota para **Fixadas**. Para fixar um rascunho sem nome, escolha onde salvá-lo.
+
+![Mural com notas fixadas](design/interface/mural.png)
+
+- O mural reúne a nota em edição e os arquivos abertos ou salvos desde esta versão. Use **Adicionar notas…** para selecionar vários arquivos de texto ou Markdown antigos de uma vez.
+- A busca considera o nome e o trecho inicial. Os trechos são lidos em segundo plano, até 4 KiB por arquivo. A nota em edição usa o texto atual. As demais aparecem por data de modificação dentro de cada seção.
+- O botão direito em uma nota fora de edição oferece **Remover do mural**. O arquivo permanece no disco. Abra-o novamente para recolocá-lo no mural.
+- O catálogo local em `$XDG_DATA_HOME/fosforo-notas/mural.sqlite3` (por padrão `~/.local/share/fosforo-notas/`) registra caminhos e fixações. Os trechos ficam em memória. Mover um arquivo pode deixar o bloco indisponível. Remova a referência antiga e adicione o novo caminho.
+
 ## Executar e instalar
 
 No Debian 13, se precisar instalar dependências, use
